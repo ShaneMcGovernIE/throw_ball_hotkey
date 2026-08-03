@@ -1,0 +1,2 @@
+tests/throw_ball_hotkey_test.lua
+tests/throw_ball_hotkey_integration.lua
