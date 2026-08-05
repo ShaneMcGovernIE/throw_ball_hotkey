@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.1] - 2026-08-05
+
+### Fixed
+
+- The T latch now clears whenever the engine resets input state (focus or
+  visibility loss, pad disconnect): a T released while the window was out
+  of focus previously left the hotkey dead for the whole session.
+- Removed an unreachable negative-wrap branch in the ball-preference cycler
+  (Lua 5.1 `%` is always floored).
+
+### Changed
+
+- The preference wrap arithmetic was extracted into pure `prefIndex` /
+  `cyclePref` helpers and exported for headless tests; the option row and
+  the throw path share them.
+
 ## [1.1.0] - 2026-08-04
 
 ### Added
