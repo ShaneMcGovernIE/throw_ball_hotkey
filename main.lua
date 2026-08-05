@@ -28,6 +28,12 @@ local BALL_PREFS = { "POKE_BALL", "GREAT_BALL", "ULTRA_BALL", "MASTER_BALL" }
 
 local state = { held = false, edge = false }
 
+-- live save.options (nil-safe); the row and the throw path both read this
+-- same field, so a change made in OPTIONS is seen the next time T is pressed
+local function saveOpts(g)
+  return g.save and g.save.options
+end
+
 -- index of the saved preference in BALL_PREFS (1 when unset/unknown)
 local function prefIndex(opts)
   local cur = opts and opts.throwBall
@@ -35,6 +41,13 @@ local function prefIndex(opts)
     if id == cur then return i end
   end
   return 1
+end
+
+-- the preference dir steps (-1 left, +1 right/A) from the current one,
+-- wrapping around the ladder (Lua 5.1's floored % keeps this in range)
+local function cyclePref(opts, dir)
+  local n = #BALL_PREFS
+  return BALL_PREFS[((prefIndex(opts) - 1 + (dir or 1)) % n) + 1]
 end
 
 -- display name for a ball id (the item data name, else the raw id)
@@ -108,17 +121,12 @@ return function(mod)
       id = "throwBall",
       label = Strings("THROW BALL"),
       value = function(g)
-        local opts = g.save and g.save.options
-        return ballName(g.data, BALL_PREFS[prefIndex(opts)])
+        return ballName(g.data, BALL_PREFS[prefIndex(saveOpts(g))])
       end,
       step = function(g, dir)
-        local opts = g.save and g.save.options
+        local opts = saveOpts(g)
         if not opts then return false end
-        local i = prefIndex(opts)
-        local n = #BALL_PREFS
-        local wrapped = (i - 1 + (dir or 1)) % n
-        if wrapped < 0 then wrapped = wrapped + n end
-        opts.throwBall = BALL_PREFS[wrapped + 1]
+        opts.throwBall = cyclePref(opts, dir)
         return true
       end,
     }
@@ -147,6 +155,18 @@ return function(mod)
       if key == "t" then state.held = false end
       return vanillaKeyRelease(self, key)
     end
+    -- The engine resets its own pressed/hold state on focus/visibility
+    -- loss and gamepad disconnect (Game:focus/visible/onResume/recoverInput
+    -- -> Input:reset): a key-up the OS swallowed would otherwise leave a
+    -- button held forever.  Mirror that for the T latch, or a T released
+    -- off-focus stays latched and the hotkey silently dies until a manual
+    -- press+release.
+    local vanillaReset = Input.reset
+    Input.reset = function(self, ...)
+      state.held = false
+      state.edge = false
+      return vanillaReset(self, ...)
+    end
     local BattleState = require("src.battle.BattleState")
     local vanillaUpdate = BattleState.update
     BattleState.update = function(self, dt)
@@ -159,6 +179,8 @@ return function(mod)
     BALL_PREFS = BALL_PREFS,
     pickBall = pickBall,
     ballName = ballName,
+    prefIndex = prefIndex,
+    cyclePref = cyclePref,
     throwFirstBall = throwFirstBall,
     tryThrow = tryThrow,
     state = state,

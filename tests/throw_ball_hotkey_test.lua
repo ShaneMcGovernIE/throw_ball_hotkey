@@ -80,6 +80,12 @@ local function makeBattle(over)
     },
     throwBall = function(self, ball) thrown[#thrown + 1] = ball end,
     say = function(self, text) said[#said + 1] = text end,
+    safariAction = function(self, choice)
+      self.phase = "messages"
+      self.afterQueue = "menu"
+      self.safari.balls = self.safari.balls - 1
+      thrown[#thrown + 1] = "SAFARI_" .. choice
+    end,
     ui = function() end,
   }
 end
@@ -231,6 +237,80 @@ T.check(ex.state.edge, "guards never break a normal T press")
 update()
 T.eq(#thrown, 7, "normal throw after the guards")
 Input:keyreleased("t")
+
+-- ---------- options row: pure preference cycling ----------
+
+T.eq(ex.prefIndex(nil), 1, "nil options reads as the first preference")
+T.eq(ex.prefIndex({ throwBall = "ULTRA_BALL" }), 3,
+  "a saved preference maps to its ladder index")
+T.eq(ex.prefIndex({ throwBall = "FIX_POTION" }), 1,
+  "an unknown saved value falls back to the first")
+T.eq(ex.cyclePref({ throwBall = "POKE_BALL" }, -1), "MASTER_BALL",
+  "left on POKE_BALL wraps backward")
+T.eq(ex.cyclePref({ throwBall = "MASTER_BALL" }, 1), "POKE_BALL",
+  "right on MASTER_BALL wraps forward")
+T.eq(ex.cyclePref(nil, 1), "GREAT_BALL", "A on the default row advances once")
+
+-- ---------- safari: the counter owns the throw ----------
+
+-- a fresh press latches (safari keeps the menu phase) and tryThrow's
+-- safari branch spends the counter, never the bag
+battle.phase = "menu"
+battle.safari = { balls = 30 }
+Input:keypressed("t")
+T.check(ex.state.edge, "T latches in a safari battle menu")
+update()
+T.eq(thrown[#thrown], "SAFARI_ball", "safari T throws a safari ball")
+T.eq(battle.safari.balls, 29, "the safari counter is spent")
+T.eq(battle.phase, "messages", "the safari throw left the menu phase")
+T.check(not ex.state.edge, "the safari edge is consumed")
+Input:keyreleased("t")
+
+-- zero safari balls: the edge is consumed with no throw; the vanilla
+-- zero-balls game-over owns the next menu frame
+battle.safari.balls = 0
+battle.phase = "menu"
+local throwsAtZero = #thrown
+Input:keypressed("t")
+T.check(ex.state.edge, "T still latches at zero safari balls")
+update()
+T.eq(#thrown, throwsAtZero, "zero-balls T throws nothing")
+T.check(not ex.state.edge, "the zero-balls edge is consumed")
+T.eq(battle.phase, "menu", "the zero-balls guard leaves the phase alone")
+Input:keyreleased("t")
+battle.safari = nil
+
+-- ---------- tryThrow's own demo guard ----------
+
+-- the latch never sets an edge over the demo (top.demo), but a manually
+-- latched edge must still be dropped by tryThrow, not thrown
+battle.demo = true
+battle.phase = "menu"
+ex.state.edge = true
+update()
+T.check(not ex.state.edge, "tryThrow drops the edge for the demo battle")
+T.eq(#thrown, throwsAtZero, "the demo edge throws nothing")
+battle.demo = nil
+
+-- ---------- Input.reset clears the T latch ----------
+
+-- the engine resets all input state on focus/visibility loss and pad
+-- disconnect (Game:focus/visible/onResume/recoverInput -> Input:reset); a
+-- T released off-focus must not leave the hotkey latched and dead
+battle.game.save.inventory = { POKE_BALL = 1 }
+battle.game.save.bagOrder = { "POKE_BALL" }
+Input:keypressed("t")
+T.check(ex.state.edge, "T latches before a reset")
+Input:reset()
+T.check(not ex.state.edge, "Input:reset clears the latched edge")
+T.check(not ex.state.held, "Input:reset clears the held latch")
+Input:keypressed("t")
+T.check(ex.state.edge, "T re-arms after the reset cleared the held latch")
+Input:keyreleased("t")
+update()
+T.eq(#thrown, 9, "the reset did not break a normal throw")
+T.eq(thrown[#thrown], "POKE_BALL", "the post-reset throw is a real throw")
+T.check(not ex.state.edge, "the post-reset edge is consumed")
 
 T.check(type(realUpdate) == "function", "real update restored by release")
 run.release()
